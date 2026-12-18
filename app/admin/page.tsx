@@ -3,7 +3,6 @@ import { AdminPanel } from "@/components/admin-panel";
 import { login } from "@/app/admin/actions";
 import { isAdmin } from "@/lib/auth";
 import { getSettings, listProducts } from "@/lib/catalog";
-import { blobEnabled } from "@/lib/media";
 
 export const metadata: Metadata = {
   title: "Workroom",
@@ -40,7 +39,7 @@ export default async function AdminPage({ searchParams }: Props) {
   let message = query.saved ? (saved[query.saved] ?? "") : "";
   const skipped = Number(query.skipped || 0);
   if (message && skipped > 0) {
-    message += " Some files were left out. Use photos or videos, up to 8 files per save.";
+    message += " Some files were left out. Use photos, or videos up to 4MB, up to 8 files per save.";
   }
 
   return (
@@ -66,7 +65,6 @@ export default async function AdminPage({ searchParams }: Props) {
             key={query.n ?? "admin"}
             products={await listProducts()}
             settings={await getSettings()}
-            direct={blobEnabled()}
           />
         ) : (
           <form action={login} className="panel login-panel">

@@ -6,6 +6,32 @@ const VIDEO_EXT = new Set(["mp4", "webm", "mov"]);
 export const MAX_FILES = 8;
 export const MAX_BYTES = 40 * 1024 * 1024;
 export const MAX_DIRECT_BYTES = 200 * 1024 * 1024;
+// Vercel caps function request and response bodies at 4.5 MB.
+export const MAX_STORED_BYTES = 4 * 1024 * 1024;
+
+const MIME_BY_EXT: Record<string, string> = {
+  jpg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mov: "video/quicktime",
+};
+
+export function mimeFor(ext: string) {
+  return MIME_BY_EXT[ext] ?? "application/octet-stream";
+}
+
+export function storedUrl(id: number, ext: string) {
+  return `/media/${id}.${ext}`;
+}
+
+export function parseStoredUrl(value: string) {
+  const match = value.match(/^\/media\/(\d+)\.([a-z0-9]+)$/);
+  return match ? { id: Number(match[1]), ext: match[2] } : null;
+}
 
 export const UPLOAD_TYPES = [
   "image/jpeg",

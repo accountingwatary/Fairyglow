@@ -1,6 +1,5 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
 import { useEffect, useRef, useState } from "react";
 
 type Item = {
@@ -8,19 +7,51 @@ type Item = {
   name: string;
   kind: "image" | "video";
   preview: string;
-  status: "ready" | "uploading" | "done" | "error";
+  status: "uploading" | "done" | "error";
+  error?: string;
   url?: string;
 };
 
 const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/avif,video/mp4,video/webm,video/quicktime";
 const LIMIT = 8;
+const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_SIDE = 2000;
 
-function safeName(name: string) {
-  const clean = name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "");
-  return clean || "file";
+async function shrink(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp|avif)$/.test(file.type)) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    for (const quality of [0.85, 0.75, 0.6]) {
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (blob && blob.size <= MAX_BYTES) {
+        if (scale === 1 && file.size <= blob.size) return file;
+        return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
+      }
+    }
+  } catch {
+    return file;
+  }
+  return file;
 }
 
-export function MediaPicker({ direct }: { direct: boolean }) {
+async function send(file: File) {
+  const ready = await shrink(file);
+  if (ready.size > MAX_BYTES) throw new Error("Larger than 4MB");
+  const body = new FormData();
+  body.append("file", ready);
+  const response = await fetch("/api/media", { method: "POST", body });
+  const result = (await response.json().catch(() => ({}))) as { url?: string; error?: string };
+  if (!response.ok || !result.url) throw new Error(result.error || "Upload failed");
+  return result.url;
+}
+
+export function MediaPicker() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [items, setItems] = useState<Item[]>([]);
@@ -65,21 +96,7 @@ export function MediaPicker({ direct }: { direct: boolean }) {
     });
   }
 
-  function take(files: File[]) {
-    if (!direct) {
-      itemsRef.current.forEach((item) => URL.revokeObjectURL(item.preview));
-      setItems(
-        files.slice(0, LIMIT).map((file, index) => ({
-          key: `${Date.now()}-${index}`,
-          name: file.name,
-          kind: file.type.startsWith("video/") ? "video" : "image",
-          preview: URL.createObjectURL(file),
-          status: "ready",
-        })),
-      );
-      return;
-    }
-
+  async function take(files: File[]) {
     const room = Math.max(0, LIMIT - itemsRef.current.length);
     const picked = files.slice(0, room).map((file, index) => ({
       file,
@@ -92,29 +109,20 @@ export function MediaPicker({ direct }: { direct: boolean }) {
       } satisfies Item,
     }));
     setItems((current) => [...current, ...picked.map((entry) => entry.item)]);
-    for (const { file, item } of picked) {
-      upload(`products/${safeName(file.name)}`, file, {
-        access: "public",
-        handleUploadUrl: "/api/upload",
-        contentType: file.type || undefined,
-        multipart: file.size > 8 * 1024 * 1024,
-      })
-        .then((blob) => update(item.key, { status: "done", url: blob.url }))
-        .catch(() => update(item.key, { status: "error" }));
-    }
     if (inputRef.current) inputRef.current.value = "";
+    for (const { file, item } of picked) {
+      try {
+        update(item.key, { status: "done", url: await send(file) });
+      } catch (error) {
+        update(item.key, { status: "error", error: error instanceof Error ? error.message : "Upload failed" });
+      }
+    }
   }
 
   function onDrop(event: React.DragEvent<HTMLDivElement>) {
     event.preventDefault();
     setOver(false);
-    const files = Array.from(event.dataTransfer.files);
-    if (!direct && inputRef.current) {
-      const transfer = new DataTransfer();
-      files.slice(0, LIMIT).forEach((file) => transfer.items.add(file));
-      inputRef.current.files = transfer.files;
-    }
-    take(files);
+    void take(Array.from(event.dataTransfer.files));
   }
 
   return (
@@ -131,10 +139,9 @@ export function MediaPicker({ direct }: { direct: boolean }) {
         <input
           ref={inputRef}
           type="file"
-          name={direct ? undefined : "media"}
           accept={ACCEPT}
           multiple
-          onChange={(event) => take(Array.from(event.target.files ?? []))}
+          onChange={(event) => void take(Array.from(event.target.files ?? []))}
         />
         <span>Drop photos or videos here, or tap to choose</span>
       </div>
@@ -144,9 +151,13 @@ export function MediaPicker({ direct }: { direct: boolean }) {
             <li key={item.key}>
               {item.kind === "video" ? <video src={item.preview} muted playsInline /> : <img src={item.preview} alt="" />}
               <span>
-                {item.status === "uploading" ? "Uploading…" : item.status === "error" ? "Failed, remove and retry" : item.name}
+                {item.status === "uploading"
+                  ? "Uploading…"
+                  : item.status === "error"
+                    ? `${item.error ?? "Failed"}, remove and retry`
+                    : item.name}
               </span>
-              {direct && item.status !== "uploading" ? (
+              {item.status !== "uploading" ? (
                 <button type="button" className="text-btn" onClick={() => remove(item.key)}>
                   Remove
                 </button>

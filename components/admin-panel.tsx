@@ -16,15 +16,7 @@ function centsToInput(cents: number) {
   return (cents / 100).toFixed(2);
 }
 
-export function AdminPanel({
-  products,
-  settings,
-  direct,
-}: {
-  products: Product[];
-  settings: Settings;
-  direct: boolean;
-}) {
+export function AdminPanel({ products, settings }: { products: Product[]; settings: Settings }) {
   const categories = [...new Set(products.map((product) => product.category).filter(Boolean))].sort();
   return (
     <div className="stack">
@@ -102,9 +94,9 @@ export function AdminPanel({
           </label>
           <div className="field">
             <span>Photos and videos</span>
-            <MediaPicker direct={direct} />
+            <MediaPicker />
             <p className="fine">
-              Up to 8 files, {direct ? "200MB" : "40MB"} each. Photos: jpg, png, webp, gif. Video: mp4, webm, mov.
+              Up to 8 files. Photos are resized automatically. Videos up to 4MB: mp4, webm, mov.
             </p>
           </div>
           <button className="btn btn-glow" type="submit">
@@ -193,7 +185,7 @@ export function AdminPanel({
                   </label>
                   <div className="field">
                     <span>Add more photos or videos</span>
-                    <MediaPicker direct={direct} />
+                    <MediaPicker />
                   </div>
                   <button className="btn btn-glow" type="submit">
                     Save changes

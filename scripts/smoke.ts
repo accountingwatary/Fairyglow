@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
-import { addProduct, getSettings, listProducts, removeProduct, saveSettings, setSoldOut } from "../lib/catalog";
-import { classifyFile } from "../lib/media";
+import {
+  addProduct,
+  getSettings,
+  listProducts,
+  readStoredFile,
+  removeProduct,
+  saveSettings,
+  setSoldOut,
+  storeFile,
+} from "../lib/catalog";
+import { classifyFile, parseStoredUrl } from "../lib/media";
 
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
@@ -32,6 +41,23 @@ async function main() {
   assert.equal(await setSoldOut(created.id, false), true);
   assert.equal(found.media.length, 1);
   assert.equal(found.media[0]?.kind, "image");
+  const stored = parseStoredUrl(found.media[0]?.url ?? "");
+  assert.ok(stored);
+  assert.deepEqual((await readStoredFile(stored.id))?.bytes, png);
+  assert.equal((await readStoredFile(stored.id))?.mime, "image/png");
+
+  const uploaded = await storeFile(png, "png");
+  const linked = await addProduct({
+    name: "Smoke Uploaded Bottle",
+    description: "",
+    priceCents: 500,
+    soldOut: false,
+    category: "",
+    media: { files: [], urls: [uploaded] },
+  });
+  assert.equal(linked.skipped, 0);
+  assert.equal(await removeProduct(linked.id), true);
+  assert.equal(await readStoredFile(parseStoredUrl(uploaded)!.id), null);
 
   const remote = await addProduct({
     name: "Smoke Remote Bottle",

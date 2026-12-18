@@ -34,6 +34,12 @@ const POSTGRES_SCHEMA = [
   "INSERT INTO settings (key, value) VALUES ('currency', '$'), ('whatsapp', '') ON CONFLICT (key) DO NOTHING",
   "ALTER TABLE products ADD COLUMN IF NOT EXISTS sold_out INTEGER NOT NULL DEFAULT 0",
   "ALTER TABLE products ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''",
+  `CREATE TABLE IF NOT EXISTS files (
+    id SERIAL PRIMARY KEY,
+    mime TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
 ];
 
 const SQLITE_SCHEMA = `
@@ -54,6 +60,12 @@ const SQLITE_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_media_product ON media(product_id, sort_order);
   CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mime TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
   INSERT INTO settings (key, value) VALUES ('currency', '$'), ('whatsapp', '') ON CONFLICT (key) DO NOTHING;
 `;
 

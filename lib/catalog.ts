@@ -1,8 +1,16 @@
 import fs from "fs";
 import path from "path";
-import { randomUUID } from "crypto";
 import { getDb } from "./db";
-import { blobEnabled, classifyFile, isBlobUrl, MAX_BYTES, MAX_FILES } from "./media";
+import {
+  blobEnabled,
+  classifyFile,
+  isBlobUrl,
+  MAX_FILES,
+  MAX_STORED_BYTES,
+  mimeFor,
+  parseStoredUrl,
+  storedUrl,
+} from "./media";
 import type { IncomingFile, IncomingMedia, Media, MediaKind, Product, Settings } from "./types";
 
 export class CatalogError extends Error {
@@ -134,20 +142,26 @@ export async function saveSettings(input: { whatsapp: string; currency: string }
   await db.query(upsert, ["currency", currency]);
 }
 
-async function storeFile(productId: number, file: IncomingFile, ext: string) {
-  const filename = `${randomUUID()}.${ext}`;
-  if (blobEnabled()) {
-    const { put } = await import("@vercel/blob");
-    const blob = await put(`products/${productId}/${filename}`, file.bytes, {
-      access: "public",
-      contentType: file.mime || undefined,
-    });
-    return blob.url;
-  }
-  const dir = localDir(productId);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, filename), file.bytes);
-  return `/uploads/${productId}/${filename}`;
+export async function storeFile(bytes: Buffer, ext: string) {
+  const db = await getDb();
+  const [row] = await db.query<{ id: number }>(
+    "INSERT INTO files (mime, data, created_at) VALUES (?, ?, ?) RETURNING id",
+    [mimeFor(ext), bytes.toString("base64"), new Date().toISOString()],
+  );
+  return storedUrl(Number(row.id), ext);
+}
+
+export async function readStoredFile(id: number) {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const db = await getDb();
+  const [row] = await db.query<{ mime: string; data: string }>("SELECT mime, data FROM files WHERE id = ?", [id]);
+  return row ? { mime: String(row.mime), bytes: Buffer.from(String(row.data), "base64") } : null;
+}
+
+function acceptedUrl(url: string) {
+  if (parseStoredUrl(url)) return classifyFile("", url);
+  if (isBlobUrl(url)) return classifyFile("", new URL(url).pathname);
+  return null;
 }
 
 async function saveMedia(productId: number, incoming: IncomingMedia) {
@@ -172,7 +186,7 @@ async function saveMedia(productId: number, incoming: IncomingMedia) {
   };
 
   for (const url of incoming.urls) {
-    const classified = isBlobUrl(url) ? classifyFile("", new URL(url).pathname) : null;
+    const classified = acceptedUrl(url);
     if (saved >= MAX_FILES || !classified) {
       skipped += 1;
       continue;
@@ -182,11 +196,11 @@ async function saveMedia(productId: number, incoming: IncomingMedia) {
 
   for (const file of incoming.files) {
     const classified = classifyFile(file.mime, file.originalName);
-    if (saved >= MAX_FILES || !classified || file.bytes.length === 0 || file.bytes.length > MAX_BYTES) {
+    if (saved >= MAX_FILES || !classified || file.bytes.length === 0 || file.bytes.length > MAX_STORED_BYTES) {
       skipped += 1;
       continue;
     }
-    await record(classified.kind, await storeFile(productId, file, classified.ext));
+    await record(classified.kind, await storeFile(file.bytes, classified.ext));
   }
 
   return skipped;
@@ -198,7 +212,10 @@ async function discard(urls: string[]) {
     const { del } = await import("@vercel/blob");
     await del(remote).catch(() => undefined);
   }
+  const db = await getDb();
   for (const url of urls) {
+    const stored = parseStoredUrl(url);
+    if (stored) await db.query("DELETE FROM files WHERE id = ?", [stored.id]);
     const match = url.match(/^\/uploads\/(\d+)\/([a-zA-Z0-9-]+\.[a-z0-9]+)$/);
     if (match) fs.rmSync(path.join(localDir(Number(match[1])), match[2]), { force: true });
   }
